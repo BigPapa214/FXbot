@@ -1,0 +1,212 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// TradingView Pattern Alert Bot — Pine Script v5
+// Detects all 12 patterns and fires webhook alerts automatically.
+//
+// HOW TO USE:
+// 1. Open TradingView → Pine Script Editor → paste this script
+// 2. Add to chart
+// 3. For each pattern alert: right-click → Add Alert → set Webhook URL
+//    to your server: https://your-server.com/webhook/tv-alerts
+// 4. Use the JSON template in the Message box (shown at the bottom)
+// ═══════════════════════════════════════════════════════════════════════════
+
+//@version=5
+indicator("Pattern Alert Bot — All 12 Patterns", overlay=true, max_bars_back=500)
+
+// ─── Inputs ──────────────────────────────────────────────────────────────────
+lookback     = input.int(20,  "Lookback Period",        minval=5,  maxval=100)
+pivotLen     = input.int(5,   "Pivot Sensitivity",      minval=2,  maxval=20)
+atrMult      = input.float(1.5, "ATR Stop Multiplier", minval=0.5, maxval=5.0)
+showLabels   = input.bool(true, "Show Pattern Labels")
+
+// ─── Core calculations ────────────────────────────────────────────────────────
+atr    = ta.atr(14)
+ph     = ta.pivothigh(high, pivotLen, pivotLen)
+pl     = ta.pivotlow(low,  pivotLen, pivotLen)
+
+// Track last 4 pivot highs and lows
+var float[] pHighs = array.new_float(0)
+var float[] pLows  = array.new_float(0)
+
+if not na(ph)
+    array.push(pHighs, ph)
+    if array.size(pHighs) > 4
+        array.shift(pHighs)
+
+if not na(pl)
+    array.push(pLows, pl)
+    if array.size(pLows) > 4
+        array.shift(pLows)
+
+// Helpers
+ph0 = array.size(pHighs) >= 1 ? array.get(pHighs, array.size(pHighs)-1) : na
+ph1 = array.size(pHighs) >= 2 ? array.get(pHighs, array.size(pHighs)-2) : na
+ph2 = array.size(pHighs) >= 3 ? array.get(pHighs, array.size(pHighs)-3) : na
+
+pl0 = array.size(pLows) >= 1 ? array.get(pLows, array.size(pLows)-1) : na
+pl1 = array.size(pLows) >= 2 ? array.get(pLows, array.size(pLows)-2) : na
+pl2 = array.size(pLows) >= 3 ? array.get(pLows, array.size(pLows)-3) : na
+
+tolerance = atr * 0.3
+
+// ─── 1. DOUBLE BOTTOM (Bullish) ───────────────────────────────────────────────
+doubleBottom = not na(pl0) and not na(pl1) and
+     math.abs(pl0 - pl1) < tolerance and
+     ph0 > math.max(pl0, pl1) and
+     close > ph0
+
+if doubleBottom and showLabels
+    label.new(bar_index, low - atr, "W\nDbl Bot", color=color.new(color.green, 20),
+         textcolor=color.white, style=label.style_label_up, size=size.small)
+
+alertcondition(doubleBottom, "Double Bottom", "DOUBLE_BOTTOM")
+
+// ─── 2. DOUBLE TOP (Bearish) ──────────────────────────────────────────────────
+doubleTop = not na(ph0) and not na(ph1) and
+     math.abs(ph0 - ph1) < tolerance and
+     pl0 < math.min(ph0, ph1) and
+     close < pl0
+
+if doubleTop and showLabels
+    label.new(bar_index, high + atr, "M\nDbl Top", color=color.new(color.red, 20),
+         textcolor=color.white, style=label.style_label_down, size=size.small)
+
+alertcondition(doubleTop, "Double Top", "DOUBLE_TOP")
+
+// ─── 3. HEAD & SHOULDER (Bearish) ────────────────────────────────────────────
+headShoulder = not na(ph0) and not na(ph1) and not na(ph2) and
+     ph1 > ph0 and ph1 > ph2 and
+     math.abs(ph0 - ph2) < tolerance * 2 and
+     not na(pl0) and close < pl0
+
+if headShoulder and showLabels
+    label.new(bar_index, high + atr, "H&S", color=color.new(color.red, 20),
+         textcolor=color.white, style=label.style_label_down, size=size.small)
+
+alertcondition(headShoulder, "Head and Shoulder", "HEAD_AND_SHOULDER")
+
+// ─── 4. INVERSE HEAD & SHOULDER (Bullish) ────────────────────────────────────
+invHeadShoulder = not na(pl0) and not na(pl1) and not na(pl2) and
+     pl1 < pl0 and pl1 < pl2 and
+     math.abs(pl0 - pl2) < tolerance * 2 and
+     not na(ph0) and close > ph0
+
+if invHeadShoulder and showLabels
+    label.new(bar_index, low - atr, "IH&S", color=color.new(color.green, 20),
+         textcolor=color.white, style=label.style_label_up, size=size.small)
+
+alertcondition(invHeadShoulder, "Inverse Head and Shoulder", "INV_HEAD_AND_SHOULDER")
+
+// ─── 5. ASCENDING CHANNEL (Bullish continuation) ─────────────────────────────
+highSlope  = not na(ph0) and not na(ph1) ? ph0 - ph1 : na
+lowSlope   = not na(pl0) and not na(pl1) ? pl0 - pl1 : na
+ascChannel = not na(highSlope) and not na(lowSlope) and
+     highSlope > 0 and lowSlope > 0 and
+     math.abs(highSlope - lowSlope) < atr
+
+alertcondition(ascChannel, "Ascending Channel", "ASCENDING_CHANNEL")
+
+// ─── 6. DESCENDING CHANNEL (Bearish continuation) ────────────────────────────
+descChannel = not na(highSlope) and not na(lowSlope) and
+     highSlope < 0 and lowSlope < 0 and
+     math.abs(highSlope - lowSlope) < atr
+
+alertcondition(descChannel, "Descending Channel", "DESCENDING_CHANNEL")
+
+// ─── 7. ASCENDING TRIANGLE (Bullish breakout) ────────────────────────────────
+ascTriangle = not na(ph0) and not na(ph1) and not na(pl0) and not na(pl1) and
+     math.abs(ph0 - ph1) < tolerance and
+     pl0 > pl1 and
+     close > math.max(ph0, ph1)
+
+if ascTriangle and showLabels
+    label.new(bar_index, low - atr, "▲ Asc Tri", color=color.new(color.green, 20),
+         textcolor=color.white, style=label.style_label_up, size=size.small)
+
+alertcondition(ascTriangle, "Ascending Triangle", "ASCENDING_TRIANGLE")
+
+// ─── 8. DESCENDING TRIANGLE (Bearish breakout) ───────────────────────────────
+descTriangle = not na(pl0) and not na(pl1) and not na(ph0) and not na(ph1) and
+     math.abs(pl0 - pl1) < tolerance and
+     ph0 < ph1 and
+     close < math.min(pl0, pl1)
+
+if descTriangle and showLabels
+    label.new(bar_index, high + atr, "▽ Dsc Tri", color=color.new(color.red, 20),
+         textcolor=color.white, style=label.style_label_down, size=size.small)
+
+alertcondition(descTriangle, "Descending Triangle", "DESCENDING_TRIANGLE")
+
+// ─── 9. SYMMETRICAL TRIANGLE (Breakout either direction) ─────────────────────
+symTriangle = not na(ph0) and not na(ph1) and not na(pl0) and not na(pl1) and
+     ph0 < ph1 and pl0 > pl1 and
+     (close > ph0 or close < pl0)
+
+bullSymTri = symTriangle and close > ph0
+bearSymTri = symTriangle and close < pl0
+
+alertcondition(bullSymTri, "Symmetrical Triangle Bullish", "SYM_TRIANGLE_BULL")
+alertcondition(bearSymTri, "Symmetrical Triangle Bearish", "SYM_TRIANGLE_BEAR")
+
+// ─── 10. RECTANGLE (Range breakout) ──────────────────────────────────────────
+recentHigh = ta.highest(high, lookback)
+recentLow  = ta.lowest(low,  lookback)
+rangeSize  = recentHigh - recentLow
+tightRange = rangeSize < atr * 3
+
+bullRect = tightRange and close > recentHigh
+bearRect = tightRange and close < recentLow
+
+alertcondition(bullRect, "Rectangle Bullish Breakout", "RECTANGLE_BULL")
+alertcondition(bearRect, "Rectangle Bearish Breakout", "RECTANGLE_BEAR")
+
+// ─── 11. FALLING WEDGE (Bullish reversal) ────────────────────────────────────
+fallingWedge = not na(ph0) and not na(ph1) and not na(pl0) and not na(pl1) and
+     ph0 < ph1 and pl0 < pl1 and
+     (ph1 - ph0) > (pl1 - pl0) and
+     close > ph0
+
+if fallingWedge and showLabels
+    label.new(bar_index, low - atr, "Falling\nWedge", color=color.new(color.green, 20),
+         textcolor=color.white, style=label.style_label_up, size=size.small)
+
+alertcondition(fallingWedge, "Falling Wedge", "FALLING_WEDGE")
+
+// ─── 12. RISING WEDGE (Bearish reversal) ─────────────────────────────────────
+risingWedge = not na(ph0) and not na(ph1) and not na(pl0) and not na(pl1) and
+     ph0 > ph1 and pl0 > pl1 and
+     (pl0 - pl1) > (ph0 - ph1) and
+     close < pl0
+
+if risingWedge and showLabels
+    label.new(bar_index, high + atr, "Rising\nWedge", color=color.new(color.red, 20),
+         textcolor=color.white, style=label.style_label_down, size=size.small)
+
+alertcondition(risingWedge, "Rising Wedge", "RISING_WEDGE")
+
+// ─── Visual: highlight detected bars ─────────────────────────────────────────
+bullSignal = doubleBottom or invHeadShoulder or ascTriangle or fallingWedge or bullRect or bullSymTri
+bearSignal = doubleTop or headShoulder or descTriangle or risingWedge or bearRect or bearSymTri
+
+bgcolor(bullSignal ? color.new(color.green, 90) : bearSignal ? color.new(color.red, 90) : na)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ALERT MESSAGE TEMPLATE
+// ───────────────────────────────────────────────────────────────────────────
+// When creating each alert in TradingView, paste this into the Message box
+// and set the Webhook URL to https://your-server.com/webhook/tv-alerts
+//
+// {
+//   "pattern":    "{{plot_comment}}",
+//   "symbol":     "{{ticker}}",
+//   "timeframe":  "{{interval}}",
+//   "direction":  "bullish",
+//   "entry":      {{close}},
+//   "stop":       0,
+//   "target":     0,
+//   "confidence": 80
+// }
+//
+// Replace "direction" with "bearish" for bearish alerts.
+// Replace stop/target with actual levels from your strategy if available.
+// ═══════════════════════════════════════════════════════════════════════════
